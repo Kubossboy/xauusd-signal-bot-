@@ -124,8 +124,8 @@ def find_signals(df: pd.DataFrame, htf: pd.DataFrame) -> list[dict]:
         bull_rej = (cl[i] > o[i] and lw > body) or bull_eng
         bear_rej = (cl[i] < o[i] and uw > body) or bear_eng
 
-        bs = (ef[i] > es[i]) + bool(hb) + (rs[i] <= c["rsi_buy_max"] or rs[i-1] <= c["rsi_buy_max"]) + vol_spike
-        ss = (ef[i] < es[i]) + (not hb) + (rs[i] >= c["rsi_sell_min"] or rs[i-1] >= c["rsi_sell_min"]) + vol_spike
+        bs = int(bool(ef[i] > es[i])) + int(bool(hb)) + int(bool(rs[i] <= c["rsi_buy_max"] or rs[i-1] <= c["rsi_buy_max"])) + int(bool(vol_spike))
+        ss = int(bool(ef[i] < es[i])) + int(not hb) + int(bool(rs[i] >= c["rsi_sell_min"] or rs[i-1] >= c["rsi_sell_min"])) + int(bool(vol_spike))
         cd_ok = last_sig is None or i - last_sig > c["cooldown"]
 
         sig = None
@@ -229,13 +229,13 @@ def sweep(df15, df1h):
     base = dict(CFG)
     print(f"Data: {df15['time'].iloc[0]} → {df15['time'].iloc[-1]}, {len(df15)} svíček, volume: {df15['volume'].notna().sum()}")
     print("imp  base score rr | sig  W  L open  winrate  R_total")
-    for imp, br, ms, rr in itertools.product([1.0, 1.2, 1.5], [0.5, 0.7], [0, 1, 2], [1.5, 2.0]):
+    for imp, br, ms, rr in itertools.product([1.0, 1.2, 1.5], [0.5, 0.7], [0, 1, 2, 3], [1.5, 2.0]):
         CFG.update(imp_mult=imp, base_ratio=br, min_score=ms, rr=rr)
         sig = find_signals(df15, df1h)
         res = [outcome(df15, s) for s in sig]
         w, l = res.count("W"), res.count("L")
         wr = w / (w + l) * 100 if w + l else 0
-        print(f"{imp:<4} {br:<4} {ms:<5} {rr:<3}| {len(sig):<4} {w:<2} {l:<2} {res.count('open'):<4} {wr:6.0f}%  {w*rr - l:+.1f}R")
+        print(f"imp={imp:<4} base={br:<4} score={ms} rr={rr:<3}| {len(sig):<4} {w:<2} {l:<2} {res.count('open'):<4} {wr:6.0f}%  {w*rr - l:+.1f}R")
     CFG.update(base)
 
 
