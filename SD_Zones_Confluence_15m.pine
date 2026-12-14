@@ -1,0 +1,143 @@
+//@version=6
+indicator("Supply & Demand + Confluence [15m]", shorttitle="S&D Conf", overlay=true, max_boxes_count=500, max_labels_count=500)
+
+// ───────── INPUTS ─────────
+grpZ = "Zóny"
+atrLen     = input.int(14, "ATR délka", group=grpZ)
+impMult    = input.float(1.5, "Impulz ≥ ATR ×", step=0.1, group=grpZ)
+impBodyPct = input.float(0.6, "Impulz tělo / rozsah ≥", step=0.05, group=grpZ)
+baseRatio  = input.float(0.5, "Base svíčka tělo / rozsah ≤", step=0.05, group=grpZ)
+maxZones   = input.int(8, "Max zón na stranu", minval=1, maxval=50, group=grpZ)
+demCol     = input.color(color.new(color.teal, 80), "Demand barva", group=grpZ)
+supCol     = input.color(color.new(color.red, 80), "Supply barva", group=grpZ)
+
+grpC = "Konfluence"
+emaFastLen = input.int(50, "EMA rychlá", group=grpC)
+emaSlowLen = input.int(200, "EMA pomalá", group=grpC)
+htfTf      = input.timeframe("60", "HTF trend timeframe", group=grpC)
+htfEmaLen  = input.int(50, "HTF EMA délka", group=grpC)
+rsiLen     = input.int(14, "RSI délka", group=grpC)
+rsiBuyMax  = input.int(45, "RSI pro BUY ≤", group=grpC)
+rsiSellMin = input.int(55, "RSI pro SELL ≥", group=grpC)
+volLen     = input.int(20, "Volume SMA", group=grpC)
+volMult    = input.float(1.3, "Volume spike ×", step=0.1, group=grpC)
+minScore   = input.int(2, "Min. skóre konfluence (0–4)", minval=0, maxval=4, group=grpC)
+cooldown   = input.int(4, "Cooldown mezi signály (svíčky)", minval=0, group=grpC)
+showEma    = input.bool(true, "Zobrazit EMA", group=grpC)
+
+grpR = "Risk / Webhook"
+slBufAtr   = input.float(0.2, "SL buffer za zónou (× ATR)", step=0.05, group=grpR)
+rrRatio    = input.float(2.0, "TP = R:R", step=0.25, group=grpR)
+secret     = input.string("ZMEN_ME", "Webhook secret", group=grpR)
+
+// ───────── ZÓNY ─────────
+atr    = ta.atr(atrLen)
+rng    = high - low
+body   = math.abs(close - open)
+rng1   = high[1] - low[1]
+body1  = math.abs(close[1] - open[1])
+
+baseOk    = rng1 > 0 and body1 <= baseRatio * rng1
+impulseUp = close > open and rng >= impMult * atr and body >= impBodyPct * rng
+impulseDn = close < open and rng >= impMult * atr and body >= impBodyPct * rng
+
+var array<box> dz = array.new<box>()
+var array<box> sz = array.new<box>()
+
+if barstate.isconfirmed and baseOk and impulseUp
+    dz.push(box.new(bar_index - 1, high[1], bar_index, low[1], border_color=color.teal, bgcolor=demCol, extend=extend.right))
+    if dz.size() > maxZones
+        dz.shift().delete()
+
+if barstate.isconfirmed and baseOk and impulseDn
+    sz.push(box.new(bar_index - 1, high[1], bar_index, low[1], border_color=color.red, bgcolor=supCol, extend=extend.right))
+    if sz.size() > maxZones
+        sz.shift().delete()
+
+// test zóny + smazání proražených
+inDemand = false
+inSupply = false
+float dBot = na
+float sTop = na
+
+if dz.size() > 0
+    for i = dz.size() - 1 to 0
+        b   = dz.get(i)
+        top = b.get_top()
+        bot = b.get_bottom()
+        if b.get_left() < bar_index - 1
+            if close < bot
+                b.delete()
+                dz.remove(i)
+            else if low <= top and close >= bot
+                inDemand := true
+                dBot := na(dBot) ? bot : math.min(dBot, bot)
+
+if sz.size() > 0
+    for i = sz.size() - 1 to 0
+        b   = sz.get(i)
+        top = b.get_top()
+        bot = b.get_bottom()
+        if b.get_left() < bar_index - 1
+            if close > top
+                b.delete()
+                sz.remove(i)
+            else if high >= bot and close <= top
+                inSupply := true
+                sTop := na(sTop) ? top : math.max(sTop, top)
+
+// ───────── KONFLUENCE ─────────
+emaF = ta.ema(close, emaFastLen)
+emaS = ta.ema(close, emaSlowLen)
+rsi  = ta.rsi(close, rsiLen)
+volSpike = volume > ta.sma(volume, volLen) * volMult
+
+// HTF trend bez repaintu (uzavřená HTF svíčka)
+htfBull = request.security(syminfo.tickerid, htfTf, close[1] > ta.ema(close, htfEmaLen)[1], lookahead=barmerge.lookahead_on)
+
+// rejection svíčky
+lowerWick = math.min(open, close) - low
+upperWick = high - math.max(open, close)
+bullEngulf = close > open and close[1] < open[1] and close >= open[1] and open <= close[1]
+bearEngulf = close < open and close[1] > open[1] and close <= open[1] and open >= close[1]
+bullReject = (close > open and lowerWick > body) or bullEngulf
+bearReject = (close < open and upperWick > body) or bearEngulf
+
+buyScore  = (emaF > emaS ? 1 : 0) + (htfBull ? 1 : 0) + (rsi <= rsiBuyMax or rsi[1] <= rsiBuyMax ? 1 : 0) + (volSpike ? 1 : 0)
+sellScore = (emaF < emaS ? 1 : 0) + (not htfBull ? 1 : 0) + (rsi >= rsiSellMin or rsi[1] >= rsiSellMin ? 1 : 0) + (volSpike ? 1 : 0)
+
+var int lastSig = na
+cdOk = na(lastSig) or bar_index - lastSig > cooldown
+
+buySig  = barstate.isconfirmed and cdOk and inDemand and bullReject and buyScore >= minScore
+sellSig = barstate.isconfirmed and cdOk and inSupply and bearReject and sellScore >= minScore and not buySig
+
+if buySig or sellSig
+    lastSig := bar_index
+
+f(x) => str.tostring(x, format.mintick)
+mkJson(side, sl, tp, score) =>
+    '{"secret":"' + secret + '","side":"' + side + '","symbol":"' + syminfo.ticker + '","tf":"' + timeframe.period + '","entry":' + f(close) + ',"sl":' + f(sl) + ',"tp":' + f(tp) + ',"score":' + str.tostring(score) + '}'
+
+if buySig
+    sl = math.min(dBot, low) - slBufAtr * atr
+    tp = close + (close - sl) * rrRatio
+    label.new(bar_index, low, "BUY " + str.tostring(buyScore) + "/4\nSL " + f(sl) + "\nTP " + f(tp), style=label.style_label_up, color=color.teal, textcolor=color.white, size=size.small)
+    alert(mkJson("BUY", sl, tp, buyScore), alert.freq_once_per_bar_close)
+if sellSig
+    sl = math.max(sTop, high) + slBufAtr * atr
+    tp = close - (sl - close) * rrRatio
+    label.new(bar_index, high, "SELL " + str.tostring(sellScore) + "/4\nSL " + f(sl) + "\nTP " + f(tp), style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small)
+    alert(mkJson("SELL", sl, tp, sellScore), alert.freq_once_per_bar_close)
+
+plot(showEma ? emaF : na, "EMA rychlá", color.orange)
+plot(showEma ? emaS : na, "EMA pomalá", color.blue, 2)
+
+// upozornění na timeframe
+var table t = table.new(position.top_right, 1, 1)
+if barstate.islast
+    tfOk = timeframe.period == "15"
+    table.cell(t, 0, 0, tfOk ? "TF 15m ✓" : "Doporučeno 15m", text_color=color.white, bgcolor=tfOk ? color.new(color.teal, 30) : color.new(color.orange, 20), text_size=size.small)
+
+alertcondition(buySig,  "BUY v demand zóně",  "S&D BUY: {{ticker}} {{close}}")
+alertcondition(sellSig, "SELL v supply zóně", "S&D SELL: {{ticker}} {{close}}")
