@@ -171,7 +171,8 @@ def send(text):
         return
     r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", timeout=15,
                       json=dict(chat_id=TG_CHAT, text=text, parse_mode="HTML"))
-    r.raise_for_status()
+    if not r.ok:
+        raise RuntimeError(f"Telegram {r.status_code}: {r.text}")
 
 
 def log(s, lot, risk):
