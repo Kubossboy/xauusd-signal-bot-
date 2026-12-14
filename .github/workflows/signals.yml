@@ -10,6 +10,10 @@ on:
         description: "Test – pošle zkušební zprávu na Telegram"
         type: boolean
         default: false
+      history:
+        description: "Stáhnout dlouhou historii do data/"
+        type: boolean
+        default: false
       sweep:
         description: "Backtest nastavení (jen log)"
         type: boolean
@@ -42,7 +46,13 @@ jobs:
           RISK_PCT: ${{ vars.RISK_PCT }}
           CONTRACT_SIZE: ${{ vars.CONTRACT_SIZE }}
           MIN_SCORE: ${{ vars.MIN_SCORE }}
+        if: ${{ !inputs.history }}
         run: python bot.py ${{ inputs.test && '--test --force' || '' }} ${{ inputs.sweep && '--sweep --force' || '' }}
+      - name: Download history
+        if: ${{ inputs.history }}
+        env:
+          TWELVEDATA_KEY: ${{ secrets.TWELVEDATA_KEY }}
+        run: python fetch_history.py && git add data/
       - name: Save state + journal
         run: |
           git config user.name "signal-bot"
