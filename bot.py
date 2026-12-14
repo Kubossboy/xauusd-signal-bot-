@@ -28,9 +28,9 @@ RISK_PCT      = float(os.getenv("RISK_PCT") or 1.0)
 CONTRACT_SIZE = float(os.getenv("CONTRACT_SIZE") or 100)
 MIN_LOT, LOT_STEP, MAX_LOT = 0.01, 0.01, float(os.getenv("MAX_LOT") or 1.0)
 
-TD_KEY   = os.getenv("TWELVEDATA_KEY", "")
-TG_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
-TG_CHAT  = os.getenv("TELEGRAM_CHAT_ID", "")
+TD_KEY   = os.getenv("TWELVEDATA_KEY", "").strip()
+TG_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip().removeprefix("bot")
+TG_CHAT  = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 STATE    = Path("state.json")
 LOG      = Path("signals.csv")
 
