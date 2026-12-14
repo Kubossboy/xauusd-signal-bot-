@@ -10,6 +10,10 @@ on:
         description: "Test – pošle zkušební zprávu na Telegram"
         type: boolean
         default: false
+      sweep:
+        description: "Backtest nastavení (jen log)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -38,7 +42,7 @@ jobs:
           RISK_PCT: ${{ vars.RISK_PCT }}
           CONTRACT_SIZE: ${{ vars.CONTRACT_SIZE }}
           MIN_SCORE: ${{ vars.MIN_SCORE }}
-        run: python bot.py ${{ inputs.test && '--test --force' || '' }}
+        run: python bot.py ${{ inputs.test && '--test --force' || '' }} ${{ inputs.sweep && '--sweep --force' || '' }}
       - name: Save state + journal
         run: |
           git config user.name "signal-bot"

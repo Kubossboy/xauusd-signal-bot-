@@ -211,6 +211,34 @@ def market_closed(now):
     return wd == 5 or (wd == 4 and now.hour >= 22) or (wd == 6 and now.hour < 22)
 
 
+def outcome(df, s):
+    """W/L/open: co se trefilo dřív – TP nebo SL."""
+    i0 = df.index[df["time"] == pd.Timestamp(s["time"])][0]
+    for _, r in df.iloc[i0 + 1:].iterrows():
+        if s["side"] == "BUY":
+            if r["low"] <= s["sl"]: return "L"
+            if r["high"] >= s["tp"]: return "W"
+        else:
+            if r["high"] >= s["sl"]: return "L"
+            if r["low"] <= s["tp"]: return "W"
+    return "open"
+
+
+def sweep(df15, df1h):
+    import itertools
+    base = dict(CFG)
+    print(f"Data: {df15['time'].iloc[0]} → {df15['time'].iloc[-1]}, {len(df15)} svíček, volume: {df15['volume'].notna().sum()}")
+    print("imp  base score rr | sig  W  L open  winrate  R_total")
+    for imp, br, ms, rr in itertools.product([1.0, 1.2, 1.5], [0.5, 0.7], [0, 1, 2], [1.5, 2.0]):
+        CFG.update(imp_mult=imp, base_ratio=br, min_score=ms, rr=rr)
+        sig = find_signals(df15, df1h)
+        res = [outcome(df15, s) for s in sig]
+        w, l = res.count("W"), res.count("L")
+        wr = w / (w + l) * 100 if w + l else 0
+        print(f"{imp:<4} {br:<4} {ms:<5} {rr:<3}| {len(sig):<4} {w:<2} {l:<2} {res.count('open'):<4} {wr:6.0f}%  {w*rr - l:+.1f}R")
+    CFG.update(base)
+
+
 # ───────── MAIN ─────────
 def run(df15, df1h, now):
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
@@ -237,6 +265,8 @@ if __name__ == "__main__":
         sys.exit("Chybí TWELVEDATA_KEY")
     df15 = drop_open_bar(fetch("15min", 600), 15, now)
     df1h = drop_open_bar(fetch("1h", 300), 60, now)
+    if "--sweep" in sys.argv:
+        sweep(df15, df1h); sys.exit(0)
     if "--test" in sys.argv:
         sigs = find_signals(df15, df1h)
         last = df15.iloc[-1]
