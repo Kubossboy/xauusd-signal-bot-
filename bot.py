@@ -334,7 +334,7 @@ if __name__ == "__main__":
         st = json.loads(STATE.read_text()) if STATE.exists() else {}
         pos = st.get("r2_pos")
         send(f"🧪 <b>TEST OK</b> – strategie RSI(2) 1H\nPoslední 1H svíčka {b['time'].tz_convert('Europe/Prague'):%H:%M}, close {b['close']:.2f}\n"
-             f"RSI(2): {b['r2']:.1f} (BUY < {R2['th']}, SELL > {100-R2['th']})\nTrend: {'nad' if b['close']>b['trend'] else 'pod'} EMA200 → hledám {'BUY' if b['close']>b['trend'] else 'SELL'}\n"
+             f"RSI(2): {b['r2']:.1f} (BUY &lt; {R2['th']}, SELL &gt; {100-R2['th']})\nTrend: {'nad' if b['close']>b['trend'] else 'pod'} EMA200 → hledám {'BUY' if b['close']>b['trend'] else 'SELL'}\n"
              f"Otevřená pozice: {pos['side']+' @ '+format(pos['entry'],'.2f') if pos else 'žádná'}")
         print("TEST: posláno"); sys.exit(0)
     if os.getenv("STRATEGY", "rsi2") == "sd":
