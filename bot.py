@@ -165,12 +165,33 @@ def message(s, lot, risk):
     return "\n".join(msg)
 
 
+def discover_chat():
+    """Najde chat ID z posledních zpráv botovi (uživatel musí botovi napsat /start)."""
+    r = requests.get(f"https://api.telegram.org/bot{TG_TOKEN}/getUpdates", timeout=15).json()
+    for u in reversed(r.get("result", [])):
+        chat = (u.get("message") or u.get("my_chat_member") or {}).get("chat")
+        if chat:
+            return str(chat["id"])
+    return None
+
+
 def send(text):
+    global TG_CHAT
     if not TG_TOKEN:
         print("[TG vypnutý]\n" + text + "\n")
         return
     r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", timeout=15,
                       json=dict(chat_id=TG_CHAT, text=text, parse_mode="HTML"))
+    if not r.ok and "chat not found" in r.text:
+        found = discover_chat()
+        if not found:
+            raise RuntimeError("Chat ID nesedí a bot nemá žádnou zprávu – napiš botovi /start a spusť test znovu.")
+        TG_CHAT = found
+        requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", timeout=15, json=dict(
+            chat_id=found, parse_mode="HTML",
+            text=f"⚠️ Secret TELEGRAM_CHAT_ID je špatně. Tvoje správné chat ID:\n<code>{found}</code>\nVlož ho do GitHub Secrets."))
+        r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", timeout=15,
+                          json=dict(chat_id=found, text=text, parse_mode="HTML"))
     if not r.ok:
         raise RuntimeError(f"Telegram {r.status_code}: {r.text}")
 
