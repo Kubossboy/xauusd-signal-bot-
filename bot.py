@@ -263,8 +263,9 @@ if __name__ == "__main__":
         print("Trh zavřený, konec."); sys.exit(0)
     if not TD_KEY:
         sys.exit("Chybí TWELVEDATA_KEY")
-    df15 = drop_open_bar(fetch("15min", 600), 15, now)
-    df1h = drop_open_bar(fetch("1h", 300), 60, now)
+    big = "--sweep" in sys.argv
+    df15 = drop_open_bar(fetch("15min", 5000 if big else 600), 15, now)
+    df1h = drop_open_bar(fetch("1h", 1500 if big else 300), 60, now)
     if "--sweep" in sys.argv:
         sweep(df15, df1h); sys.exit(0)
     if "--test" in sys.argv:
