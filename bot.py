@@ -20,7 +20,7 @@ CFG = dict(
     ema_fast=50, ema_slow=200, htf_ema=50,
     rsi_len=14, rsi_buy_max=45, rsi_sell_min=55,
     vol_len=20, vol_mult=1.3,
-    min_score=int(os.getenv("MIN_SCORE", "2")),
+    min_score=int(os.getenv("MIN_SCORE") or 2),
     cooldown=4, sl_buf_atr=0.2, rr=2.0,
 )
 BALANCE       = float(os.getenv("ACCOUNT_BALANCE") or 1000)
