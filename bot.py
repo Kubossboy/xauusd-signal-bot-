@@ -215,4 +215,14 @@ if __name__ == "__main__":
         sys.exit("Chybí TWELVEDATA_KEY")
     df15 = drop_open_bar(fetch("15min", 600), 15, now)
     df1h = drop_open_bar(fetch("1h", 300), 60, now)
+    if "--test" in sys.argv:
+        sigs = find_signals(df15, df1h)
+        last = df15.iloc[-1]
+        send(f"🧪 <b>TEST OK</b> – bot běží\nPoslední svíčka {last['time']:%H:%M} UTC, close {last['close']:.2f}\n"
+             f"Signálů v historii (~6 dní): {len(sigs)}\nNíže poslední z nich (ukázka, ne nový signál):")
+        if sigs:
+            s = sigs[-1]; lot, risk = calc_lot(s["entry"], s["sl"])
+            send(message(s, lot, risk))
+        print(f"TEST: posláno, signálů v historii {len(sigs)}")
+        sys.exit(0)
     run(df15, df1h, now)

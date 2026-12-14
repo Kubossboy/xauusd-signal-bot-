@@ -4,7 +4,12 @@ on:
   schedule:
     # každých 15 min, 1 min po uzavření svíčky, ne-pá (bot sám přeskočí víkend)
     - cron: "1,16,31,46 * * * 0-5"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Test – pošle zkušební zprávu na Telegram"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,7 +38,7 @@ jobs:
           RISK_PCT: ${{ vars.RISK_PCT }}
           CONTRACT_SIZE: ${{ vars.CONTRACT_SIZE }}
           MIN_SCORE: ${{ vars.MIN_SCORE }}
-        run: python bot.py
+        run: python bot.py ${{ inputs.test && '--test --force' || '' }}
       - name: Save state + journal
         run: |
           git config user.name "signal-bot"
