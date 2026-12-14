@@ -2,8 +2,8 @@ name: XAU signals
 
 on:
   schedule:
-    # každých 15 min, 1 min po uzavření svíčky, ne-pá (bot sám přeskočí víkend)
-    - cron: "1,16,31,46 * * * 0-5"
+    # každou hodinu 2 min po uzavření 1H svíčky, ne-pá (bot sám přeskočí víkend)
+    - cron: "2 * * * 0-5"
   workflow_dispatch:
     inputs:
       test:

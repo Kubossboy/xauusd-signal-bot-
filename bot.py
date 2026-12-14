@@ -239,6 +239,67 @@ def sweep(df15, df1h):
     CFG.update(base)
 
 
+# ───────── RSI(2) MEAN REVERSION 1H (hlavní strategie) ─────────
+# Backtest Jan 2025 – Dec 2026: kladný ve všech testovaných parametrech, 6/8 čtvrtletí v plusu.
+R2 = dict(th=5, trend=200, exit_ema=5, sl_atr=2.0)
+
+def rsi2_frame(df1h):
+    d = df1h.copy()
+    d["r2"] = rsi(d["close"], 2)
+    d["trend"] = ema(d["close"], R2["trend"])
+    d["e5"] = ema(d["close"], R2["exit_ema"])
+    d["atr"] = atr(d, 14)
+    return d
+
+
+def run_rsi2(df1h, now, test=False):
+    state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    d = rsi2_frame(df1h)
+    last_t = state.get("r2_last_bar")
+    start = d.index[d["time"] > pd.Timestamp(last_t)] if last_t else d.index[-1:]
+    pos = state.get("r2_pos")
+    msgs = 0
+    for i in start:
+        b = d.loc[i]; t = b["time"]
+        if pos:  # řízení otevřené pozice
+            sgn = 1 if pos["side"] == "BUY" else -1
+            hit_sl = (sgn == 1 and b["low"] <= pos["sl"]) or (sgn == -1 and b["high"] >= pos["sl"])
+            exit_ok = (sgn == 1 and b["close"] > b["e5"]) or (sgn == -1 and b["close"] < b["e5"])
+            if hit_sl or exit_ok:
+                px = pos["sl"] if hit_sl else b["close"]
+                pnl = sgn * (px - pos["entry"])
+                send(("🛑 <b>SL zasažen</b>" if hit_sl else "✅ <b>ZAVŘI pozici</b> (close přes EMA5)") +
+                     f" {pos['side']} XAUUSD\nVstup {pos['entry']:.2f} → {px:.2f} ({pnl:+.2f} $/oz, {pnl/abs(pos['entry']-pos['sl']):+.2f} R)")
+                with LOG.open("a", newline="") as f:
+                    csv.writer(f).writerow([pos["time"], pos["side"], f"{pos['entry']:.2f}", f"{pos['sl']:.2f}", "", "rsi2",
+                                            pos.get("lot", ""), "", f"{pnl/abs(pos['entry']-pos['sl']):+.2f}R"])
+                pos = None; msgs += 1
+            continue
+        sgn = 1 if (b["close"] > b["trend"] and b["r2"] < R2["th"]) else -1 if (b["close"] < b["trend"] and b["r2"] > 100 - R2["th"]) else 0
+        if sgn:
+            sl = b["close"] - sgn * R2["sl_atr"] * b["atr"]
+            lot, risk = calc_lot(b["close"], sl)
+            side = "BUY" if sgn == 1 else "SELL"
+            icon = "🟢" if sgn == 1 else "🔴"
+            send(f"{icon} <b>{side} XAUUSD</b> (RSI2, 1H svíčka {t.tz_convert('Europe/Prague'):%H:%M})\n"
+                 f"Entry: <code>{b['close']:.2f}</code>\nSL: <code>{sl:.2f}</code> (−{abs(b['close']-sl):.2f} $)\n"
+                 f"TP: žádné pevné – bot napíše <b>ZAVŘI</b>, až cena překročí EMA5 (≈ {b['e5']:.2f})\n"
+                 + (f"Lot: <b>{lot}</b> → riziko {risk} $ ({RISK_PCT}% z {BALANCE:.0f} $)" if lot else
+                    f"⚠️ Min. lot 0.01 = riziko {abs(b['close']-sl)*CONTRACT_SIZE*0.01:.2f} $ ({abs(b['close']-sl)*CONTRACT_SIZE*0.01/BALANCE*100:.1f} % účtu) – nad tvým limitem {RISK_PCT} %.") +
+                 f"\nRSI(2) {b['r2']:.1f} | ověř cenu v MT")
+            pos = dict(side=side, entry=float(b["close"]), sl=float(sl), time=t.isoformat(), lot=lot)
+            msgs += 1
+    if len(start):
+        state["r2_last_bar"] = d["time"].iloc[-1].isoformat()
+    state["r2_pos"] = pos
+    state["last_run"] = now.isoformat(timespec="seconds")
+    if not test:
+        STATE.write_text(json.dumps(state, indent=2))
+    b = d.iloc[-1]
+    print(f"{now:%Y-%m-%d %H:%M} UTC | RSI2 {b['r2']:.1f} | pozice: {pos['side'] if pos else '-'} | zpráv: {msgs}")
+    return b, pos
+
+
 # ───────── MAIN ─────────
 def run(df15, df1h, now):
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
@@ -265,17 +326,18 @@ if __name__ == "__main__":
         sys.exit("Chybí TWELVEDATA_KEY")
     big = "--sweep" in sys.argv
     df15 = drop_open_bar(fetch("15min", 5000 if big else 600), 15, now)
-    df1h = drop_open_bar(fetch("1h", 1500 if big else 300), 60, now)
+    df1h = drop_open_bar(fetch("1h", 1500 if big else 800), 60, now)
     if "--sweep" in sys.argv:
         sweep(df15, df1h); sys.exit(0)
     if "--test" in sys.argv:
-        sigs = find_signals(df15, df1h)
-        last = df15.iloc[-1]
-        send(f"🧪 <b>TEST OK</b> – bot běží\nPoslední svíčka {last['time']:%H:%M} UTC, close {last['close']:.2f}\n"
-             f"Signálů v historii (~6 dní): {len(sigs)}\nNíže poslední z nich (ukázka, ne nový signál):")
-        if sigs:
-            s = sigs[-1]; lot, risk = calc_lot(s["entry"], s["sl"])
-            send(message(s, lot, risk))
-        print(f"TEST: posláno, signálů v historii {len(sigs)}")
-        sys.exit(0)
-    run(df15, df1h, now)
+        d = rsi2_frame(df1h); b = d.iloc[-1]
+        st = json.loads(STATE.read_text()) if STATE.exists() else {}
+        pos = st.get("r2_pos")
+        send(f"🧪 <b>TEST OK</b> – strategie RSI(2) 1H\nPoslední 1H svíčka {b['time'].tz_convert('Europe/Prague'):%H:%M}, close {b['close']:.2f}\n"
+             f"RSI(2): {b['r2']:.1f} (BUY < {R2['th']}, SELL > {100-R2['th']})\nTrend: {'nad' if b['close']>b['trend'] else 'pod'} EMA200 → hledám {'BUY' if b['close']>b['trend'] else 'SELL'}\n"
+             f"Otevřená pozice: {pos['side']+' @ '+format(pos['entry'],'.2f') if pos else 'žádná'}")
+        print("TEST: posláno"); sys.exit(0)
+    if os.getenv("STRATEGY", "rsi2") == "sd":
+        run(df15, df1h, now)
+    else:
+        run_rsi2(df1h, now)
