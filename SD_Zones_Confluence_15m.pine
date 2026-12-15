@@ -1,5 +1,5 @@
 //@version=6
-indicator("Supply & Demand + Confluence [15m]", shorttitle="S&D Conf", overlay=true, max_boxes_count=500, max_labels_count=500)
+indicator("Supply & Demand + Confluence [15m]", shorttitle="S&D Conf", overlay=true, max_boxes_count=500, max_labels_count=500, max_lines_count=100)
 
 // ───────── INPUTS ─────────
 grpZ = "Zóny"
@@ -30,6 +30,11 @@ slBufAtr   = input.float(0.2, "SL buffer za zónou (× ATR)", step=0.05, group=g
 rrRatio    = input.float(2.0, "TP = R:R", step=0.25, group=grpR)
 secret     = input.string("ZMEN_ME", "Webhook secret", group=grpR)
 
+grpE = "Včasné signály"
+showLimit   = input.bool(true, "Limit příkazy na nejbližší čerstvé zóny", group=grpE)
+approachAtr = input.float(1.0, "Upozornit, když je cena do X × ATR od zóny", step=0.25, group=grpE)
+showPreview = input.bool(true, "Předběžný signál během tvorby svíčky (BUY?/SELL?)", group=grpE)
+
 // ───────── ZÓNY ─────────
 atr    = ta.atr(atrLen)
 rng    = high - low
@@ -43,22 +48,35 @@ impulseDn = close < open and rng >= impMult * atr and body >= impBodyPct * rng
 
 var array<box> dz = array.new<box>()
 var array<box> sz = array.new<box>()
+var array<int> dzS = array.new<int>()   // 0 čerstvá, 1 upozorněno, 2 dotčená
+var array<int> szS = array.new<int>()
 
 if barstate.isconfirmed and baseOk and impulseUp
     dz.push(box.new(bar_index - 1, high[1], bar_index, low[1], border_color=color.teal, bgcolor=demCol, extend=extend.right))
+    dzS.push(0)
     if dz.size() > maxZones
         dz.shift().delete()
+        dzS.shift()
 
 if barstate.isconfirmed and baseOk and impulseDn
     sz.push(box.new(bar_index - 1, high[1], bar_index, low[1], border_color=color.red, bgcolor=supCol, extend=extend.right))
+    szS.push(0)
     if sz.size() > maxZones
         sz.shift().delete()
+        szS.shift()
 
 // test zóny + smazání proražených
 inDemand = false
 inSupply = false
 float dBot = na
 float sTop = na
+// nejbližší čerstvé zóny (pro limit příkazy / upozornění)
+float nDTop = na
+float nDBot = na
+int nDIdx = -1
+float nSTop = na
+float nSBot = na
+int nSIdx = -1
 
 if dz.size() > 0
     for i = dz.size() - 1 to 0
@@ -69,9 +87,12 @@ if dz.size() > 0
             if close < bot
                 b.delete()
                 dz.remove(i)
+                dzS.remove(i)
             else if low <= top and close >= bot
                 inDemand := true
                 dBot := na(dBot) ? bot : math.min(dBot, bot)
+                if barstate.isconfirmed
+                    dzS.set(i, 2)
 
 if sz.size() > 0
     for i = sz.size() - 1 to 0
@@ -82,9 +103,30 @@ if sz.size() > 0
             if close > top
                 b.delete()
                 sz.remove(i)
+                szS.remove(i)
             else if high >= bot and close <= top
                 inSupply := true
                 sTop := na(sTop) ? top : math.max(sTop, top)
+                if barstate.isconfirmed
+                    szS.set(i, 2)
+
+// nejbližší čerstvá (nedotčená) zóna – samostatný průchod po mazání, aby indexy seděly
+if dz.size() > 0
+    for i = 0 to dz.size() - 1
+        b = dz.get(i)
+        top = b.get_top()
+        if dzS.get(i) < 2 and low > top and (na(nDTop) or top > nDTop)
+            nDTop := top
+            nDBot := b.get_bottom()
+            nDIdx := i
+if sz.size() > 0
+    for i = 0 to sz.size() - 1
+        b = sz.get(i)
+        bot = b.get_bottom()
+        if szS.get(i) < 2 and high < bot and (na(nSBot) or bot < nSBot)
+            nSTop := b.get_top()
+            nSBot := bot
+            nSIdx := i
 
 // ───────── KONFLUENCE ─────────
 emaF = ta.ema(close, emaFastLen)
@@ -129,6 +171,66 @@ if sellSig
     tp = close - (sl - close) * rrRatio
     label.new(bar_index, high, "SELL " + str.tostring(sellScore) + "/4\nSL " + f(sl) + "\nTP " + f(tp), style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small)
     alert(mkJson("SELL", sl, tp, sellScore), alert.freq_once_per_bar_close)
+
+// ───────── VČASNÉ SIGNÁLY ─────────
+// 1) Limit příkazy: vstup na hraně nejbližší čerstvé zóny, SL za zónou, TP dle R:R
+var line dE  = na
+var line dSL = na
+var line dTP = na
+var label dLb = na
+var line sE  = na
+var line sSL = na
+var line sTP = na
+var label sLb = na
+if barstate.islast
+    line.delete(dE)
+    line.delete(dSL)
+    line.delete(dTP)
+    label.delete(dLb)
+    line.delete(sE)
+    line.delete(sSL)
+    line.delete(sTP)
+    label.delete(sLb)
+    if showLimit and not na(nDTop)
+        e  = nDTop
+        sl = nDBot - slBufAtr * atr
+        tp = e + (e - sl) * rrRatio
+        dE  := line.new(bar_index - 5, e,  bar_index + 15, e,  color=color.teal, width=2)
+        dSL := line.new(bar_index - 5, sl, bar_index + 15, sl, color=color.red, style=line.style_dashed)
+        dTP := line.new(bar_index - 5, tp, bar_index + 15, tp, color=color.lime, style=line.style_dashed)
+        dLb := label.new(bar_index + 15, e, "BUY LIMIT " + f(e) + "\nSL " + f(sl) + " | TP " + f(tp), style=label.style_label_left, color=color.new(color.teal, 20), textcolor=color.white, size=size.small)
+    if showLimit and not na(nSBot)
+        e  = nSBot
+        sl = nSTop + slBufAtr * atr
+        tp = e - (sl - e) * rrRatio
+        sE  := line.new(bar_index - 5, e,  bar_index + 15, e,  color=color.red, width=2)
+        sSL := line.new(bar_index - 5, sl, bar_index + 15, sl, color=color.red, style=line.style_dashed)
+        sTP := line.new(bar_index - 5, tp, bar_index + 15, tp, color=color.lime, style=line.style_dashed)
+        sLb := label.new(bar_index + 15, e, "SELL LIMIT " + f(e) + "\nSL " + f(sl) + " | TP " + f(tp), style=label.style_label_left, color=color.new(color.red, 20), textcolor=color.white, size=size.small)
+
+// 2) Upozornění: cena se blíží k čerstvé zóně (jednou na zónu)
+nearD = barstate.isconfirmed and nDIdx >= 0 and low - nDTop <= approachAtr * atr and dzS.get(nDIdx) == 0
+nearS = barstate.isconfirmed and nSIdx >= 0 and nSBot - high <= approachAtr * atr and szS.get(nSIdx) == 0
+if nearD
+    dzS.set(nDIdx, 1)
+    label.new(bar_index, low, "⚠ blíží se\ndemand", style=label.style_label_up, color=color.new(color.teal, 60), textcolor=color.white, size=size.tiny)
+    alert("⚠ XAU se blíží k DEMAND zóně " + f(nDBot) + "–" + f(nDTop) + " | BUY LIMIT " + f(nDTop) + " SL " + f(nDBot - slBufAtr * atr), alert.freq_once_per_bar_close)
+if nearS
+    szS.set(nSIdx, 1)
+    label.new(bar_index, high, "⚠ blíží se\nsupply", style=label.style_label_down, color=color.new(color.red, 60), textcolor=color.white, size=size.tiny)
+    alert("⚠ XAU se blíží k SUPPLY zóně " + f(nSBot) + "–" + f(nSTop) + " | SELL LIMIT " + f(nSBot) + " SL " + f(nSTop + slBufAtr * atr), alert.freq_once_per_bar_close)
+
+// 3) Předběžný signál během tvorby svíčky (může zmizet, než svíčka zavře)
+var label pv = na
+label.delete(pv)
+if showPreview and barstate.isrealtime and not barstate.isconfirmed and cdOk
+    if inDemand and bullReject and buyScore >= minScore
+        pv := label.new(bar_index, low, "BUY? " + str.tostring(buyScore) + "/4\n(svíčka se tvoří)", style=label.style_label_up, color=color.new(color.teal, 50), textcolor=color.white, size=size.small)
+    else if inSupply and bearReject and sellScore >= minScore
+        pv := label.new(bar_index, high, "SELL? " + str.tostring(sellScore) + "/4\n(svíčka se tvoří)", style=label.style_label_down, color=color.new(color.red, 50), textcolor=color.white, size=size.small)
+
+alertcondition(nearD, "Blíží se demand zóna", "XAU se blíží k demand zóně")
+alertcondition(nearS, "Blíží se supply zóna", "XAU se blíží k supply zóně")
 
 plot(showEma ? emaF : na, "EMA rychlá", color.orange)
 plot(showEma ? emaS : na, "EMA pomalá", color.blue, 2)
