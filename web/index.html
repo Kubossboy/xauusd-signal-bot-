@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chart signal</title>
+<meta name="claude:search" content="Web app that reads a trading chart screenshot, looks up current market news and returns a buy, sell or wait call with entry, stop loss and take profit drawn over the chart. You drop or paste a screenshot, pick timeframe and style, and get a bento grid of the verdict, levels, scenarios, news and reasoning. Liquid glass cards over soft colour blobs with giant type, like a modern fintech signal tool or trading assistant.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0a0c11);--ink:light-dark(#0d0f14,#f3f4f7);--mute:light-dark(#b8bcc6,#4a505e);--soft:light-dark(#5d6371,#9aa1b0);
+--glass:light-dark(rgba(255,255,255,.55),rgba(22,26,36,.55));--edge:light-dark(rgba(255,255,255,.9),rgba(255,255,255,.14));
+--tile:light-dark(#f3f4f7,#141821);--line:light-dark(#e4e6eb,#232838);
+--blue:#2f6bff;--orange:#ff7a1a;--coral:#ff4d6d;--buy:#10b981;--sell:#ff3b5c;--wait:#8a90a0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:Manrope,Inter,sans-serif;letter-spacing:-.035em;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+nav{display:flex;justify-content:space-between;align-items:center;padding-block:18px}
+.logo{display:flex;gap:10px;align-items:center;font:800 19px Manrope,sans-serif;letter-spacing:-.03em}
+.logo i{width:26px;height:26px;border-radius:9px;background:conic-gradient(from 200deg,var(--blue),var(--coral),var(--orange),var(--blue))}
+nav small{color:var(--soft);font-size:14px}
+
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(24px,4vw,56px);align-items:center;padding-block:clamp(16px,4vw,48px) clamp(28px,5vw,64px)}
+.steps{list-style:none;margin:0;padding:0}
+.steps li{font:800 clamp(34px,5.4vw,64px)/1.08 Manrope,sans-serif;letter-spacing:-.045em;color:var(--mute);display:flex;align-items:center;gap:.25em;transition:color .3s}
+.steps li::before{content:"";width:.26em;height:.26em;border-radius:50%;flex:none;background:linear-gradient(90deg,var(--coral),var(--blue));opacity:0;transform:scale(.4);transition:.3s}
+.steps li.on{color:var(--ink)}.steps li.on::before{opacity:1;transform:none}
+.steps li.done{color:var(--ink)}
+.lead{color:var(--soft);font-size:17px;max-width:34em;margin:22px 0 0}
+
+.stage{position:relative;isolation:isolate;padding:clamp(18px,3vw,36px)}
+.blob{position:absolute;border-radius:50%;filter:blur(46px);z-index:-1;opacity:.85}
+.b1{width:58%;aspect-ratio:1;left:-4%;top:6%;background:var(--blue)}
+.b2{width:46%;aspect-ratio:1;right:-2%;top:-6%;background:var(--orange)}
+.b3{width:50%;aspect-ratio:1;right:14%;bottom:-8%;background:var(--coral)}
+.glass{background:var(--glass);backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);border:1.5px solid var(--edge);border-radius:28px;box-shadow:0 30px 60px -30px rgba(10,20,60,.35),inset 0 1px 0 var(--edge)}
+.drop{padding:clamp(18px,2.6vw,28px);display:grid;gap:16px}
+.zone{position:relative;border:1.5px dashed light-dark(rgba(13,15,20,.25),rgba(255,255,255,.25));border-radius:20px;min-height:190px;display:grid;place-items:center;text-align:center;padding:18px;cursor:pointer;overflow:hidden;transition:border-color .2s,background .2s}
+.zone:hover,.zone.over{border-color:var(--ink);background:light-dark(rgba(255,255,255,.35),rgba(255,255,255,.04))}
+.zone:focus-within{outline:3px solid var(--blue);outline-offset:3px}
+.zone input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.zone img{max-height:240px;max-width:100%;border-radius:12px;display:block}
+.zone b{font:800 24px Manrope,sans-serif;letter-spacing:-.03em;display:block}
+.zone span{color:var(--soft);font-size:15px}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--soft);font-weight:500}
+input[type=text],select{font:500 16px Inter,sans-serif;color:var(--ink);background:light-dark(rgba(255,255,255,.7),rgba(10,12,17,.5));border:1px solid var(--edge);border-radius:14px;padding:11px 12px;min-height:46px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.go{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{font:700 16px Manrope,sans-serif;border:0;border-radius:999px;padding:0 24px;min-height:50px;cursor:pointer}
+.primary{background:var(--ink);color:var(--bg);flex:1}
+.primary:disabled{opacity:.45;cursor:not-allowed}
+.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.msg{font-size:14px;color:var(--soft);min-height:1.4em;margin:0}
+.msg.err{color:var(--sell)}
+
+.results{padding-block:clamp(12px,3vw,32px) clamp(40px,6vw,80px)}
+.rhead{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.rhead h2{font-size:clamp(28px,3.6vw,44px)}
+.tag{font-size:13px;color:var(--soft);background:var(--tile);border-radius:999px;padding:6px 12px}
+.bento{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+.t{background:var(--tile);border-radius:26px;padding:clamp(18px,2.4vw,26px);position:relative;overflow:hidden}
+.t h3{font-size:15px;font-family:Inter,sans-serif;letter-spacing:0;font-weight:600;color:var(--soft);margin-bottom:12px}
+.verdict{grid-column:span 2;display:flex;flex-direction:column;justify-content:space-between;gap:18px;color:#fff;min-height:330px;isolation:isolate}
+.verdict::before,.verdict::after{content:"";position:absolute;border-radius:50%;filter:blur(30px);z-index:-1}
+.verdict::before{width:90%;aspect-ratio:1;left:-30%;bottom:-40%;background:rgba(255,255,255,.28)}
+.verdict::after{width:70%;aspect-ratio:1;right:-25%;top:-30%;background:rgba(0,0,0,.18)}
+.verdict.BUY{background:linear-gradient(150deg,#13c98f,#0a8f6a)}
+.verdict.SELL{background:linear-gradient(150deg,#ff5a72,#d81e44)}
+.verdict.WAIT{background:linear-gradient(150deg,#7d8597,#4a5162)}
+.verdict h3{color:rgba(255,255,255,.85)}
+.word{font:800 clamp(72px,10vw,128px)/.85 Manrope,sans-serif;letter-spacing:-.06em}
+.vline{font-size:16px;line-height:1.4;color:rgba(255,255,255,.92)}
+.conf{display:flex;align-items:center;gap:12px;font-weight:600}
+.orb{width:58px;height:58px;border-radius:50%;flex:none;display:grid;place-items:center;font:800 16px Manrope,sans-serif;
+background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.95),rgba(255,255,255,.35) 38%,rgba(255,255,255,.08) 70%);box-shadow:0 14px 24px -10px rgba(0,0,0,.4),inset -4px -6px 12px rgba(0,0,0,.15);color:#111}
+.chart{grid-column:span 4;padding:0;min-height:330px;background:light-dark(#0f1218,#0f1218)}
+.chart canvas{display:block;width:100%;height:auto}
+.chart .cap{position:absolute;left:16px;top:14px;color:#cfd4de;font-size:13px;background:rgba(15,18,24,.6);backdrop-filter:blur(8px);border-radius:999px;padding:5px 11px}
+.lv{grid-column:span 3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}
+.lv h3{grid-column:1/-1;margin:0}
+.lv div{display:grid;gap:2px}
+.lv small{font-size:13px;color:var(--soft)}
+.lv .big{font-size:clamp(26px,3vw,36px);font-weight:800}
+.lv .e{color:var(--blue)}.lv .s{color:var(--sell)}.lv .p{color:var(--buy)}
+.rr{grid-column:1/-1;display:grid;gap:6px}
+.bar{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--line)}
+.bar i{display:block}.bar i:first-child{background:var(--sell)}.bar i:last-child{background:var(--buy)}
+.sc{grid-column:span 3;display:grid;gap:10px;align-content:start}
+.sc h3{margin:0 0 2px}
+.opt{background:var(--bg);border-radius:18px;padding:14px 16px;display:grid;gap:4px}
+.opt b{font:800 17px Manrope,sans-serif;letter-spacing:-.02em;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{font:700 12px Inter,sans-serif;border-radius:999px;padding:3px 9px;color:#fff;letter-spacing:.01em}
+.pill.BUY,.pill.bullish{background:var(--buy)}.pill.SELL,.pill.bearish{background:var(--sell)}.pill.WAIT,.pill.neutral{background:var(--wait)}
+.opt span{font-size:15px;color:var(--soft)}.opt .pill{color:#fff;font-size:12px}
+.opt code{font:600 14px Inter,sans-serif;color:var(--ink)}
+.news{grid-column:span 4}
+.news ul,.why ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.news li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:start;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.news li:last-child{border:0;padding:0}
+.news a,.news p{grid-column:2;margin:0}
+.news a{color:var(--ink);font-weight:600;text-decoration:none}
+.news a:hover{text-decoration:underline}
+.news p{font-size:14px;color:var(--soft)}
+.news .pill{grid-row:span 2;margin-top:2px}
+.ev{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.ev span{background:var(--bg);border-radius:999px;padding:6px 12px;font-size:14px}
+.why{grid-column:span 2}
+.why li{padding-left:18px;position:relative;font-size:15px}
+.why li::before{content:"";position:absolute;left:0;top:.6em;width:7px;height:7px;border-radius:50%;background:linear-gradient(90deg,var(--coral),var(--blue))}
+.risk{grid-column:1/-1;font-size:14px;color:var(--soft);background:transparent;padding:6px 4px}
+.thinking{opacity:.55;transition:opacity .3s}
+@media(max-width:960px){.verdict,.chart{grid-column:span 6}.lv,.sc{grid-column:span 3}.news{grid-column:span 6}.why{grid-column:span 6}}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}.lv,.sc{grid-column:span 6}.verdict{min-height:0}}
+@media(max-width:460px){.row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.row label:first-child{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><div class="logo"><i></i>Signal</div><small>Analýza grafu · zprávy · plán obchodu</small></nav>
+
+<section class="hero">
+ <div>
+  <ol class="steps" id="steps">
+   <li id="s0">Graf</li><li id="s1">Zprávy</li><li id="s2">Strategie</li><li id="s3">Plán</li>
+  </ol>
+  <p class="lead">Nahraj screenshot grafu. Přečtu z něj strukturu trhu, dohledám aktuální zprávy a dám ti BUY, SELL nebo počkat, se vstupem, SL a TP zakreslenými přímo do grafu.</p>
+ </div>
+ <div class="stage">
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+  <form class="glass drop" id="form">
+   <label class="zone" id="zone">
+    <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Screenshot grafu">
+    <div id="zoneIn"><b>Přetáhni screenshot</b><span>nebo klikni a vyber, případně vlož Ctrl+V</span></div>
+   </label>
+   <div class="row">
+    <label class="f">Instrument<input type="text" id="sym" placeholder="z grafu" autocomplete="off"></label>
+    <label class="f">Timeframe<select id="tf"><option value="">z grafu</option><option>M5</option><option>M15</option><option>H1</option><option>H4</option><option>D1</option></select></label>
+    <label class="f">Styl<select id="style"><option value="intraday">Intraday</option><option value="scalp">Scalp</option><option value="swing">Swing</option></select></label>
+   </div>
+   <div class="go">
+    <button class="primary" id="run" type="submit" disabled>Analyzovat</button>
+    <button class="ghost" id="stop" type="button" hidden>Stop</button>
+   </div>
+   <p class="msg" id="msg" role="status"></p>
+  </form>
+ </div>
+</section>
+</div>
+
+<section class="results wrap" id="res">
+ <div class="rhead"><h2 id="rtitle">XAUUSD · H1</h2><span class="tag" id="rtag">Ukázka, ne živá data</span></div>
+ <div class="bento">
+  <div class="t verdict BUY" id="vt">
+   <h3>Verdikt</h3>
+   <div class="word" id="vword">BUY</div>
+   <div class="vline" id="vline"></div>
+   <div class="conf"><div class="orb" id="orb">72%</div><span>jistota signálu</span></div>
+  </div>
+  <div class="t chart" id="chartT"><span class="cap" id="cap">Strategie v grafu</span><canvas id="cv" aria-label="Graf se zakresleným vstupem, stop lossem a take profity"></canvas></div>
+  <div class="t lv" id="lv"></div>
+  <div class="t sc" id="sc"></div>
+  <div class="t news" id="news"></div>
+  <div class="t why" id="why"></div>
+  <p class="risk" id="risk"></p>
+ </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=Number(v);return Number.isFinite(n)?n:null};
+const fmt=v=>{const n=num(v);if(n==null)return '–';const d=Math.abs(n)>=1000?2:Math.abs(n)>=10?2:5;return n.toLocaleString('cs-CZ',{minimumFractionDigits:d>2?4:2,maximumFractionDigits:d})};
+const safeUrl=u=>/^https?:\/\//i.test(String(u||''))?String(u):null;
+
+// ---- sample (marked in UI) ----
+const SAMPLE={
+ chart:{instrument:'XAUUSD',timeframe:'H1',lastPrice:4318.6,trend:'up',calib:null,lastX:.86,plotRight:1,
+  levels:[{price:4296,type:'support',note:'retest proražené rezistence'},{price:4352,type:'resistance',note:'denní maximum'}]},
+ plan:{bias:'BUY',confidence:72,headline:'Vyšší dna nad 4 296, pullback do zóny poptávky nabízí long s RR přes 2.',
+  entry:4308,entryType:'limit',sl:4289,tp1:4336,tp2:4352,
+  reasons:['Struktura H1 drží vyšší maxima i minima od pondělí.','Cena se vrací k proražené rezistenci 4 296–4 305, která teď funguje jako podpora.','Slabší dolar po datech o inflaci podporuje zlato.','RSI se ochladilo z překoupení, prostor pro další vlnu.'],
+  scenarios:[{name:'Hlavní: pullback long',bias:'BUY',trigger:'Limit v zóně 4 305–4 310',entry:4308,sl:4289,tp:4352},
+   {name:'Breakout long',bias:'BUY',trigger:'H1 close nad 4 352',entry:4356,sl:4338,tp:4390},
+   {name:'Invalidace: short',bias:'SELL',trigger:'H1 close pod 4 289',entry:4286,sl:4302,tp:4255}],
+  news:[{title:'Dolar oslabuje po měkčích datech o inflaci',source:'ukázka',impact:'bullish',note:'Nižší výnosy zvyšují atraktivitu zlata.'},
+   {title:'Centrální banky dál nakupují zlato',source:'ukázka',impact:'bullish',note:'Strukturální poptávka drží dna.'},
+   {title:'Před zasedáním Fedu opatrnost trhu',source:'ukázka',impact:'neutral',note:'Možná vyšší volatilita kolem oznámení.'}],
+  events:[{time:'St 20:00',name:'Rozhodnutí Fedu'},{time:'Čt 14:30',name:'Žádosti o podporu'}],
+  risk:'Hlavní riziko: rozhodnutí Fedu může přinést prudký pohyb oběma směry.'}
+};
+let state={...SAMPLE,img:null,candles:null};
+
+// synthetic candles for the sample chart
+function mkCandles(){let p=4262,s=7,out=[];const r=()=>{s=(s*16807)%2147483647;return s/2147483647};
+ for(let i=0;i<64;i++){const drift=i<40?1.25:i<52?-.9:.55;const o=p,c=o+drift+(r()-.5)*9;const h=Math.max(o,c)+r()*4,l=Math.min(o,c)-r()*4;out.push({o,h,l,c});p=c}
+ return out}
+
+// ---- render ----
+function render(){
+ const c=state.chart||{},p=state.plan||{};
+ const bias=['BUY','SELL','WAIT'].includes(p.bias)?p.bias:'WAIT';
+ $('rtitle').textContent=[c.instrument||'Trh',c.timeframe].filter(Boolean).join(' · ');
+ $('vt').className='t verdict '+bias;
+ $('vword').textContent=bias==='WAIT'?'ČEKAT':bias;
+ $('vline').textContent=p.headline||'';
+ const conf=Math.max(0,Math.min(100,Math.round(num(p.confidence)??0)));
+ $('orb').textContent=conf+'%';
+ const e=num(p.entry),sl=num(p.sl),t1=num(p.tp1),t2=num(p.tp2);
+ const risk=e!=null&&sl!=null?Math.abs(e-sl):null,rew=e!=null&&(t2??t1)!=null?Math.abs((t2??t1)-e):null;
+ const rr=risk&&rew?rew/risk:null;
+ $('lv').innerHTML=`<h3>Úrovně obchodu</h3>
+  <div><small>Vstup${p.entryType?' · '+esc({market:'tržně',limit:'limit',stop:'stop'}[p.entryType]||p.entryType):''}</small><span class="big e">${fmt(e)}</span></div>
+  <div><small>Stop loss</small><span class="big s">${fmt(sl)}</span></div>
+  <div><small>Take profit 1</small><span class="big p">${fmt(t1)}</span></div>
+  <div><small>Take profit 2</small><span class="big p">${fmt(t2)}</span></div>
+  <div class="rr"><small>Riziko ${fmt(risk)} · zisk ${fmt(rew)} · RR ${rr?'1 : '+rr.toFixed(1):'–'}</small>
+  <div class="bar"><i style="width:${rr?100/(1+rr):50}%"></i><i style="flex:1"></i></div></div>`;
+ $('sc').innerHTML='<h3>Možnosti</h3>'+(p.scenarios||[]).slice(0,4).map(s=>{const b=['BUY','SELL'].includes(s.bias)?s.bias:'WAIT';
+  return `<div class="opt"><b>${esc(s.name)} <span class="pill ${b}">${b==='WAIT'?'ČEKAT':b}</span></b><span>${esc(s.trigger)}</span>
+  <code>Vstup ${fmt(s.entry)} · SL ${fmt(s.sl)} · TP ${fmt(s.tp)}</code></div>`}).join('');
+ const imp={bullish:'Býčí',bearish:'Medvědí',neutral:'Neutrál'};
+ const nw=(p.news||[]).slice(0,6);
+ $('news').innerHTML='<h3>Co se děje na trhu</h3>'+(nw.length?'<ul>'+nw.map(n=>{const k=imp[n.impact]?n.impact:'neutral',u=safeUrl(n.url);
+  return `<li><span class="pill ${k}">${imp[k]}</span>${u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n.title)}</a>`:`<a>${esc(n.title)}</a>`}<p>${esc([n.source,n.date].filter(Boolean).join(' · '))}${n.note?' · '+esc(n.note):''}</p></li>`}).join('')+'</ul>':'<p class="msg">Žádné relevantní zprávy se nepodařilo najít.</p>')
+  +((p.events||[]).length?'<div class="ev">'+p.events.slice(0,6).map(v=>`<span><b>${esc(v.time)}</b> ${esc(v.name)}</span>`).join('')+'</div>':'');
+ $('why').innerHTML='<h3>Proč</h3><ul>'+(p.reasons||[]).slice(0,6).map(r=>`<li>${esc(r)}</li>`).join('')+'</ul>';
+ $('risk').textContent=(p.risk?p.risk+' ':'')+'Signál je generovaný AI z obrázku a veřejných zpráv, není to investiční doporučení. Ověř úrovně v platformě a obchoduj s řízeným rizikem.';
+ draw();
+}
+
+// ---- chart drawing ----
+const cv=$('cv');
+function draw(){
+ const W=cv.parentElement.clientWidth||600;if(!W)return;
+ const dpr=window.devicePixelRatio||1,img=state.img;
+ const H=img?Math.min(Math.round(W*img.naturalHeight/img.naturalWidth),Math.round(W*1.1)):Math.max(330,Math.round(W*.52));
+ cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+'px';
+ const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+ const c=state.chart||{},p=state.plan||{};
+ let y,x0,x1,lastY=null;
+ if(img){
+  const s=Math.min(W/img.naturalWidth,H/img.naturalHeight),iw=img.naturalWidth*s,ih=img.naturalHeight*s,ox=(W-iw)/2,oy=(H-ih)/2;
+  g.drawImage(img,ox,oy,iw,ih);g.fillStyle='rgba(10,12,17,.18)';g.fillRect(0,0,W,H);
+  const k=(c.calib||[]).map(q=>({p:num(q.price),y:num(q.y)})).filter(q=>q.p!=null&&q.y!=null);
+  if(k.length<2||k[0].p===k[1].p){$('cap').textContent='Úrovně nešlo přesně namapovat na osu – viz karta Úrovně';return}
+  const [a,b]=k;y=pr=>oy+ih*(a.y+(pr-a.p)*(b.y-a.y)/(b.p-a.p));
+  x0=ox+iw*Math.max(0,Math.min(.97,num(c.lastX)??.8));x1=ox+iw*Math.max(.2,Math.min(1,num(c.plotRight)??1));
+  if(x1-x0<60){x0=Math.max(ox,x1-Math.min(220,iw*.35))}
+ }else{
+  const cs=state.candles||(state.candles=mkCandles());
+  const lv=[p.sl,p.tp2,p.tp1,p.entry].map(num).filter(v=>v!=null);
+  const lo=Math.min(...cs.map(q=>q.l),...lv)-6,hi=Math.max(...cs.map(q=>q.h),...lv)+6;
+  y=pr=>18+(H-36)*(hi-pr)/(hi-lo);
+  const cw=(W*.74)/cs.length;
+  g.strokeStyle='rgba(255,255,255,.06)';g.lineWidth=1;
+  for(let i=1;i<6;i++){const yy=H*i/6;g.beginPath();g.moveTo(0,yy);g.lineTo(W,yy);g.stroke()}
+  cs.forEach((q,i)=>{const x=8+i*cw+cw/2,up=q.c>=q.o;g.strokeStyle=g.fillStyle=up?'#10b981':'#ff3b5c';
+   g.beginPath();g.moveTo(x,y(q.h));g.lineTo(x,y(q.l));g.stroke();
+   const t=y(Math.max(q.o,q.c)),bt=y(Math.min(q.o,q.c));g.fillRect(x-cw*.32,t,cw*.64,Math.max(1,bt-t))});
+  x0=8+cs.length*cw;x1=W;lastY=y(cs[cs.length-1].c);
+ }
+ const e=num(p.entry),sl=num(p.sl),t1=num(p.tp1),t2=num(p.tp2),tp=t2??t1;
+ if(e==null)return;
+ const zone=(a,b,col)=>{if(b==null)return;const ya=y(a),yb=y(b);g.fillStyle=col;g.fillRect(x0,Math.min(ya,yb),x1-x0,Math.abs(yb-ya))};
+ zone(e,tp,'rgba(16,185,129,.22)');zone(e,sl,'rgba(255,59,92,.24)');
+ const line=(v,col,lab,dash)=>{if(v==null)return;const yy=y(v);g.save();g.strokeStyle=col;g.lineWidth=2;g.setLineDash(dash?[6,5]:[]);
+  g.beginPath();g.moveTo(x0,yy);g.lineTo(x1,yy);g.stroke();g.restore();
+  const txt=lab+' '+fmt(v);g.font='600 12px Inter,sans-serif';const tw=g.measureText(txt).width+16,px=Math.max(4,x1-tw-6);
+  g.fillStyle=col;g.beginPath();g.roundRect(px,yy-11,tw,22,11);g.fill();g.fillStyle='#fff';g.fillText(txt,px+8,yy+4)};
+ // projected path
+ const pathY=[lastY??y(num(c.lastPrice)??e),y(e),y(t1??tp),y(tp)];
+ g.save();g.strokeStyle='rgba(255,255,255,.85)';g.lineWidth=2.2;g.setLineDash([2,6]);g.lineCap='round';
+ const w=x1-x0;g.beginPath();g.moveTo(x0,pathY[0]);g.lineTo(x0+w*.22,pathY[1]);g.lineTo(x0+w*.5,pathY[2]);g.lineTo(x0+w*.6,(pathY[2]+pathY[1])/2);g.lineTo(x0+w*.82,pathY[3]);g.stroke();g.restore();
+ line(sl,'#ff3b5c','SL');line(t2,'#10b981','TP2',true);line(t1,'#10b981','TP1',true);line(e,'#2f6bff','Vstup');
+ $('cap').textContent=img?'Strategie zakreslená do tvého grafu':'Strategie v grafu · ukázka';
+}
+const ro=new ResizeObserver(()=>draw());ro.observe($('chartT'));
+
+// ---- input ----
+let file=null,ctl=null,sample=null,canImg=false;
+const zone=$('zone'),msg=(t,err)=>{$('msg').textContent=t;$('msg').className='msg'+(err?' err':'')};
+function setFile(f){if(!f||!/^image\//.test(f.type)){msg('Tohle není obrázek.',true);return}
+ file=f;const u=URL.createObjectURL(f);$('zoneIn').innerHTML='';const im=new Image();im.src=u;im.alt='Nahraný graf';$('zoneIn').append(im);
+ $('run').disabled=!sample;msg(sample?'Připraveno. Klikni na Analyzovat.':'')}
+$('file').addEventListener('change',e=>setFile(e.target.files[0]));
+['dragenter','dragover'].forEach(t=>zone.addEventListener(t,e=>{e.preventDefault();zone.classList.add('over')}));
+['dragleave','drop'].forEach(t=>zone.addEventListener(t,()=>zone.classList.remove('over')));
+zone.addEventListener('drop',e=>{e.preventDefault();setFile(e.dataTransfer.files[0])});
+document.addEventListener('paste',e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));if(it)setFile(it.getAsFile())});
+
+const steps=[...document.querySelectorAll('.steps li')];
+const step=i=>steps.forEach((li,j)=>{li.className=j<i?'done':j===i?'on':''});
+step(3);
+
+const ERR={not_granted:'Analýza potřebuje povolit Claude pro tuto stránku.',rate_limited:'Moc požadavků najednou, zkus to za chvíli.',image_rejected:'Obrázek nešel přečíst, zkus jiný screenshot (PNG/JPG).',refused:'Na tenhle obrázek nedokážu odpovědět.',invalid_json:'Odpověď nešla zpracovat, zkus to znovu.',session_expired:'Přihlas se znovu do Claude.'};
+
+async function analyze(ev){
+ ev.preventDefault();if(!file||!sample)return;
+ ctl=new AbortController();$('run').disabled=true;$('stop').hidden=false;
+ const sym=$('sym').value.trim(),tf=$('tf').value,style=$('style').value;
+ const today=new Date().toLocaleDateString('cs-CZ',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+ $('res').classList.add('thinking');
+ try{
+  step(0);msg('Čtu graf…');
+  const chart=await sample.json(`Jsi zkušený technický analytik. Na obrázku je screenshot grafu z obchodní platformy.${sym?' Uživatel říká, že instrument je '+sym+'.':''}${tf?' Timeframe: '+tf+'.':''}
+Přečti graf co nejpřesněji z popisků na cenové ose a vrať POUZE JSON:
+{"instrument":"symbol, např. XAUUSD","timeframe":"např. H1","lastPrice":číslo poslední ceny,"trend":"up|down|range",
+"structure":"2-3 věty česky: tržní struktura, swingy, zóny, formace, indikátory pokud jsou vidět",
+"levels":[{"price":číslo,"type":"support|resistance","note":"krátce česky"}],
+"calib":[{"price":číslo popisku na cenové ose blízko horního okraje grafu,"y":svislá pozice toho popisku jako zlomek výšky celého obrázku 0-1},{"price":číslo popisku blízko dolního okraje,"y":zlomek 0-1}],
+"lastX":vodorovná pozice poslední svíčky jako zlomek šířky obrázku 0-1,"plotRight":pravý okraj plochy grafu (vlevo od cenové osy) jako zlomek šířky 0-1}
+Pokud něco nejde přečíst, dej null. Nevymýšlej čísla, která na grafu nejsou.`,{images:[file],modelTier:'complex',signal:ctl.signal,cache:false});
+  state={...state,img:await loadImg(file),chart};
+  step(1);msg('Hledám zprávy a kalendář…');
+  const lim=await sample.limits().catch(()=>({}));
+  step(1);
+  const plan=await sample.json(`Dnes je ${today}. Jsi profesionální trader. Máš technické čtení grafu:
+${JSON.stringify(chart)}
+Styl obchodování: ${style}.
+${lim.webSearch?'Vyhledej na webu nejnovější zprávy (posledních 24-72 h) a nadcházející ekonomické události, které hýbou tímto instrumentem.':'Zprávy z webu teď nedohledáš, pole news nech prázdné.'}
+Spoj technickou analýzu a zprávy do jednoho obchodního plánu. Úrovně musí dávat smysl vůči lastPrice a úrovním z grafu (u BUY: sl < entry < tp1 < tp2, u SELL obráceně). Když není jasná výhoda, dej bias WAIT, ale stejně navrhni podmíněné scénáře.
+Vrať POUZE JSON, texty česky a stručně:
+{"bias":"BUY|SELL|WAIT","confidence":0-100,"headline":"1 věta","entry":číslo,"entryType":"market|limit|stop","sl":číslo,"tp1":číslo,"tp2":číslo,
+"reasons":["3-5 krátkých důvodů, technika i fundament"],
+"scenarios":[{"name":"krátký název","bias":"BUY|SELL","trigger":"co musí nastat","entry":číslo,"sl":číslo,"tp":číslo}] (2-3 scénáře, poslední je invalidace),
+"news":[{"title":"titulek česky","source":"médium","url":"https://… skutečný odkaz","date":"datum","impact":"bullish|bearish|neutral","note":"dopad na instrument, 1 věta"}] (max 5),
+"events":[{"time":"den a čas","name":"událost"}] (max 4),
+"risk":"1 věta o hlavním riziku obchodu"}`,{webSearch:!!lim.webSearch,signal:ctl.signal,cache:false});
+  step(2);msg('Kreslím strategii…');
+  state.plan=plan;render();
+  step(3);msg('Hotovo.');
+  $('rtag').textContent='Živá analýza · '+new Date().toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'});
+  $('res').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+ }catch(e){step(3);msg(e?.code==='cancelled'?'Zastaveno.':(ERR[e?.code]||'Něco se pokazilo, zkus to znovu.'),e?.code!=='cancelled')}
+ finally{$('res').classList.remove('thinking');$('run').disabled=!file;$('stop').hidden=true}
+}
+function loadImg(f){return new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=no;im.src=URL.createObjectURL(f)})}
+$('form').addEventListener('submit',analyze);
+$('stop').addEventListener('click',()=>ctl?.abort());
+
+render();
+(async()=>{
+ sample=await window.claude?.use?.('sample').catch(()=>null)??null;
+ if(!sample){msg('Analýza funguje, když stránku otevřeš v Claude.');return}
+ const lim=await sample.limits().catch(()=>null);canImg=!!lim?.images;
+ if(!canImg){sample=null;msg('Tady nejde posílat obrázky Claudovi.',true);return}
+ if(file){$('run').disabled=false;msg('Připraveno. Klikni na Analyzovat.')}
+})();
+}
+</script>
+</body>
+</html>
