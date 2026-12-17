@@ -1,0 +1,63 @@
+name: XAU bot loop
+
+# Spolehlivé hodinové spouštění: job běží ~5h45m, pouští bota každou hodinu v xx:02 UTC,
+# pak sám spustí další kolo (workflow_dispatch přes GITHUB_TOKEN je povolený).
+# Cron každých 6 h je jen záloha, kdyby se řetěz přerušil.
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: xau-bot
+  cancel-in-progress: false
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Hourly loop
+        env:
+          TWELVEDATA_KEY: ${{ secrets.TWELVEDATA_KEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ACCOUNT_BALANCE: ${{ vars.ACCOUNT_BALANCE }}
+          RISK_PCT: ${{ vars.RISK_PCT }}
+          CONTRACT_SIZE: ${{ vars.CONTRACT_SIZE }}
+          MIN_SCORE: ${{ vars.MIN_SCORE }}
+          STRATEGY: ${{ vars.STRATEGY }}
+        run: |
+          git config user.name "signal-bot"
+          git config user.email "bot@users.noreply.github.com"
+          END=$((SECONDS + 5*3600 + 40*60))
+          python bot.py || echo "bot error"          # hned po startu
+          while true; do
+            now=$(date -u +%s)
+            next=$(( (now/3600 + 1)*3600 + 120 ))   # další xx:02 UTC
+            [ $((SECONDS + next - now)) -ge $END ] && break
+            sleep $(( next - now ))
+            python bot.py || echo "bot error"
+            git add -A state.json signals.csv 2>/dev/null || true
+            if ! git diff --cached --quiet; then
+              git commit -qm "bot: state update"
+              git pull -q --rebase && git push -q || echo "push failed"
+            fi
+          done
+          git add -A state.json signals.csv 2>/dev/null || true
+          git diff --cached --quiet || (git commit -qm "bot: state update" && git pull -q --rebase && git push -q) || true
+      - name: Start next round
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run loop.yml --ref main -R ${{ github.repository }}
