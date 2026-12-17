@@ -1,0 +1,124 @@
+//@version=6
+indicator("RSI2 Mean Reversion [XAU 1H]", shorttitle="RSI2 MR", overlay=true, max_labels_count=500, max_lines_count=500)
+
+// Strategie stejná jako Telegram bot (v2): backtest Jan 2025 – Dec 2026 v plusu na trénovacích i neviděných datech.
+// ───────── NASTAVENÍ ─────────
+grpS = "Strategie"
+th       = input.int(5, "RSI(2) práh (BUY < x, SELL > 100−x)", minval=1, maxval=30, group=grpS)
+trendLen = input.int(100, "Trend EMA", group=grpS)
+exitLen  = input.int(5, "Výstup EMA", group=grpS)
+slAtr    = input.float(2.0, "SL = ATR ×", step=0.25, group=grpS)
+tstop    = input.int(24, "Časový stop (svíčky)", minval=1, group=grpS)
+
+grpE = "Včasná upozornění"
+warnTh   = input.int(15, "Upozornit, když RSI(2) < x (BUY) / > 100−x (SELL)", minval=5, maxval=40, group=grpE)
+preview  = input.bool(true, "Předběžný signál během tvorby svíčky", group=grpE)
+
+grpR = "Risk"
+balance  = input.float(1000, "Účet ($)", group=grpR)
+riskPct  = input.float(1.0, "Risk na obchod (%)", step=0.25, group=grpR)
+contract = input.float(100, "Contract size (oz / 1 lot)", group=grpR)
+showStats = input.bool(true, "Statistika na grafu", group=grpR)
+
+// ───────── VÝPOČTY ─────────
+r2   = ta.rsi(close, 2)
+tr   = ta.ema(close, trendLen)
+ex   = ta.ema(close, exitLen)
+atr  = ta.atr(14)
+up   = close > tr
+f(x) => str.tostring(x, format.mintick)
+
+lotFor(dist) =>
+    raw = balance * riskPct / 100 / (dist * contract)
+    math.max(math.floor(raw * 100) / 100, 0.0)
+
+var int   pos   = 0
+var float entry = na
+var float sl    = na
+var int   ebar  = na
+var line  slLn  = na
+// statistika
+var int   nTr = 0
+var int   nW  = 0
+var float sumR = 0.0
+
+// ───────── ŘÍZENÍ POZICE (jen uzavřené svíčky = bez překreslování) ─────────
+exitNow = false
+exitTxt = ""
+if barstate.isconfirmed and pos != 0
+    hitSl  = pos == 1 ? low <= sl : high >= sl
+    hitEx  = pos == 1 ? close > ex : close < ex
+    hitT   = bar_index - ebar >= tstop
+    if hitSl or hitEx or hitT
+        px = hitSl ? sl : close
+        r  = pos * (px - entry) / math.abs(entry - sl)
+        nTr += 1
+        nW  += r > 0 ? 1 : 0
+        sumR += r
+        exitTxt := (hitSl ? "SL" : hitEx ? "ZAVŘI" : "ČAS") + "\n" + (r >= 0 ? "+" : "") + str.tostring(r, "#.##") + "R"
+        label.new(bar_index, pos == 1 ? high : low, exitTxt, style=pos == 1 ? label.style_label_down : label.style_label_up,
+                  color=r >= 0 ? color.new(color.lime, 20) : color.new(color.gray, 20), textcolor=color.black, size=size.small)
+        line.set_x2(slLn, bar_index)
+        alert((hitSl ? "🛑 SL zasažen " : hitEx ? "✅ ZAVŘI " : "⏱ ZAVŘI (čas) ") + (pos == 1 ? "BUY" : "SELL") + " " + syminfo.ticker + " @ " + f(px) + " (" + str.tostring(r, "#.##") + "R)", alert.freq_once_per_bar_close)
+        pos := 0
+        exitNow := true
+
+// ───────── VSTUP ─────────
+longSig  = barstate.isconfirmed and pos == 0 and not exitNow and up and r2 < th
+shortSig = barstate.isconfirmed and pos == 0 and not exitNow and not up and r2 > 100 - th
+
+if longSig or shortSig
+    pos   := longSig ? 1 : -1
+    entry := close
+    sl    := close - pos * slAtr * atr
+    ebar  := bar_index
+    dist  = math.abs(entry - sl)
+    lot   = lotFor(dist)
+    lotTxt = lot >= 0.01 ? "Lot " + str.tostring(lot) : "0.01 lot = " + str.tostring(dist * contract * 0.01 / balance * 100, "#.#") + "% účtu"
+    label.new(bar_index, pos == 1 ? low : high, (pos == 1 ? "BUY" : "SELL") + "\nSL " + f(sl) + "\n" + lotTxt,
+              style=pos == 1 ? label.style_label_up : label.style_label_down, color=pos == 1 ? color.teal : color.red, textcolor=color.white, size=size.small)
+    slLn := line.new(bar_index, sl, bar_index + tstop, sl, color=color.red, style=line.style_dashed)
+    alert((pos == 1 ? "🟢 BUY " : "🔴 SELL ") + syminfo.ticker + " @ " + f(entry) + " | SL " + f(sl) + " | " + lotTxt + " | výstup: close přes EMA" + str.tostring(exitLen) + " nebo " + str.tostring(tstop) + " svíček", alert.freq_once_per_bar_close)
+
+// ───────── VČASNÁ UPOZORNĚNÍ ─────────
+// 1) RSI(2) se blíží k signálu (připrav se)
+warnL = barstate.isconfirmed and pos == 0 and up and r2 < warnTh and r2 >= th and not (r2[1] < warnTh)
+warnS = barstate.isconfirmed and pos == 0 and not up and r2 > 100 - warnTh and r2 <= 100 - th and not (r2[1] > 100 - warnTh)
+plotshape(warnL, "Připrav BUY", shape.triangleup, location.belowbar, color.new(color.teal, 40), size=size.tiny, text="připrav")
+plotshape(warnS, "Připrav SELL", shape.triangledown, location.abovebar, color.new(color.red, 40), size=size.tiny, text="připrav")
+if warnL
+    alert("👀 Připrav BUY " + syminfo.ticker + ": RSI(2) " + str.tostring(r2, "#.#") + " – signál při < " + str.tostring(th), alert.freq_once_per_bar_close)
+if warnS
+    alert("👀 Připrav SELL " + syminfo.ticker + ": RSI(2) " + str.tostring(r2, "#.#") + " – signál při > " + str.tostring(100 - th), alert.freq_once_per_bar_close)
+
+// 2) Předběžný signál během svíčky (může zmizet do zavření)
+var label pv = na
+label.delete(pv)
+if preview and barstate.isrealtime and not barstate.isconfirmed and pos == 0
+    if up and r2 < th
+        pv := label.new(bar_index, low, "BUY?\n(svíčka se tvoří)", style=label.style_label_up, color=color.new(color.teal, 55), textcolor=color.white, size=size.small)
+    else if not up and r2 > 100 - th
+        pv := label.new(bar_index, high, "SELL?\n(svíčka se tvoří)", style=label.style_label_down, color=color.new(color.red, 55), textcolor=color.white, size=size.small)
+
+// ───────── VIZUÁL ─────────
+plot(tr, "Trend EMA", color=up ? color.new(color.teal, 0) : color.new(color.red, 0), width=2)
+plot(ex, "Výstup EMA", color=color.new(color.orange, 30))
+plot(pos != 0 ? sl : na, "SL", color=color.red, style=plot.style_linebr)
+bgcolor(pos == 1 ? color.new(color.teal, 92) : pos == -1 ? color.new(color.red, 92) : na)
+
+var table tb = table.new(position.top_right, 2, 5, bgcolor=color.new(color.black, 30), border_width=1)
+if barstate.islast and showStats
+    tfOk = timeframe.period == "60"
+    table.cell(tb, 0, 0, tfOk ? "TF 1H ✓" : "Použij 1H!", text_color=color.white, bgcolor=tfOk ? color.new(color.teal, 30) : color.new(color.orange, 10), text_size=size.small)
+    table.cell(tb, 1, 0, "RSI(2) " + str.tostring(r2, "#.#"), text_color=color.white, text_size=size.small)
+    table.cell(tb, 0, 1, "Obchodů", text_color=color.white, text_size=size.small)
+    table.cell(tb, 1, 1, str.tostring(nTr), text_color=color.white, text_size=size.small)
+    table.cell(tb, 0, 2, "Winrate", text_color=color.white, text_size=size.small)
+    table.cell(tb, 1, 2, nTr > 0 ? str.tostring(float(nW) / nTr * 100, "#") + " %" : "-", text_color=color.white, text_size=size.small)
+    table.cell(tb, 0, 3, "Celkem R", text_color=color.white, text_size=size.small)
+    table.cell(tb, 1, 3, str.tostring(sumR, "#.#") + " R", text_color=sumR >= 0 ? color.lime : color.red, text_size=size.small)
+    table.cell(tb, 0, 4, "Pozice", text_color=color.white, text_size=size.small)
+    table.cell(tb, 1, 4, pos == 1 ? "BUY @ " + f(entry) : pos == -1 ? "SELL @ " + f(entry) : "žádná", text_color=color.white, text_size=size.small)
+
+alertcondition(longSig,  "RSI2 BUY",  "RSI2 BUY {{ticker}} {{close}}")
+alertcondition(shortSig, "RSI2 SELL", "RSI2 SELL {{ticker}} {{close}}")
