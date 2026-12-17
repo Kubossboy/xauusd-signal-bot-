@@ -33,6 +33,7 @@ secret     = input.string("ZMEN_ME", "Webhook secret", group=grpR)
 grpE = "Včasné signály"
 showLimit   = input.bool(true, "Limit příkazy na nejbližší čerstvé zóny", group=grpE)
 approachAtr = input.float(1.0, "Upozornit, když je cena do X × ATR od zóny", step=0.25, group=grpE)
+showSignals = input.bool(true, "Zobrazit BUY/SELL signály (vypni = jen zóny)", group=grpE)
 showPreview = input.bool(true, "Předběžný signál během tvorby svíčky (BUY?/SELL?)", group=grpE)
 
 // ───────── ZÓNY ─────────
@@ -151,8 +152,8 @@ sellScore = (emaF < emaS ? 1 : 0) + (not htfBull ? 1 : 0) + (rsi >= rsiSellMin o
 var int lastSig = na
 cdOk = na(lastSig) or bar_index - lastSig > cooldown
 
-buySig  = barstate.isconfirmed and cdOk and inDemand and bullReject and buyScore >= minScore
-sellSig = barstate.isconfirmed and cdOk and inSupply and bearReject and sellScore >= minScore and not buySig
+buySig  = showSignals and barstate.isconfirmed and cdOk and inDemand and bullReject and buyScore >= minScore
+sellSig = showSignals and barstate.isconfirmed and cdOk and inSupply and bearReject and sellScore >= minScore and not buySig
 
 if buySig or sellSig
     lastSig := bar_index
@@ -223,7 +224,7 @@ if nearS
 // 3) Předběžný signál během tvorby svíčky (může zmizet, než svíčka zavře)
 var label pv = na
 label.delete(pv)
-if showPreview and barstate.isrealtime and not barstate.isconfirmed and cdOk
+if showSignals and showPreview and barstate.isrealtime and not barstate.isconfirmed and cdOk
     if inDemand and bullReject and buyScore >= minScore
         pv := label.new(bar_index, low, "BUY? " + str.tostring(buyScore) + "/4\n(svíčka se tvoří)", style=label.style_label_up, color=color.new(color.teal, 50), textcolor=color.white, size=size.small)
     else if inSupply and bearReject and sellScore >= minScore
