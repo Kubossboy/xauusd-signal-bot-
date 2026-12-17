@@ -241,7 +241,7 @@ def sweep(df15, df1h):
 
 # ───────── RSI(2) MEAN REVERSION 1H (hlavní strategie) ─────────
 # Backtest Jan 2025 – Dec 2026: kladný ve všech testovaných parametrech, 6/8 čtvrtletí v plusu.
-R2 = dict(th=5, trend=200, exit_ema=5, sl_atr=2.0)
+R2 = dict(th=5, trend=100, exit_ema=5, sl_atr=2.0, tstop_h=24)  # v2: EMA100 + časový stop 24h
 
 def rsi2_frame(df1h):
     d = df1h.copy()
@@ -265,10 +265,11 @@ def run_rsi2(df1h, now, test=False):
             sgn = 1 if pos["side"] == "BUY" else -1
             hit_sl = (sgn == 1 and b["low"] <= pos["sl"]) or (sgn == -1 and b["high"] >= pos["sl"])
             exit_ok = (sgn == 1 and b["close"] > b["e5"]) or (sgn == -1 and b["close"] < b["e5"])
-            if hit_sl or exit_ok:
+            tstop = (t - pd.Timestamp(pos["time"])) >= pd.Timedelta(hours=R2["tstop_h"])
+            if hit_sl or exit_ok or tstop:
                 px = pos["sl"] if hit_sl else b["close"]
                 pnl = sgn * (px - pos["entry"])
-                send(("🛑 <b>SL zasažen</b>" if hit_sl else "✅ <b>ZAVŘI pozici</b> (close přes EMA5)") +
+                send(("🛑 <b>SL zasažen</b>" if hit_sl else "✅ <b>ZAVŘI pozici</b> (close přes EMA5)" if exit_ok else "⏱ <b>ZAVŘI pozici</b> (časový stop 24h)") +
                      f" {pos['side']} XAUUSD\nVstup {pos['entry']:.2f} → {px:.2f} ({pnl:+.2f} $/oz, {pnl/abs(pos['entry']-pos['sl']):+.2f} R)")
                 with LOG.open("a", newline="") as f:
                     csv.writer(f).writerow([pos["time"], pos["side"], f"{pos['entry']:.2f}", f"{pos['sl']:.2f}", "", "rsi2",
@@ -334,7 +335,7 @@ if __name__ == "__main__":
         st = json.loads(STATE.read_text()) if STATE.exists() else {}
         pos = st.get("r2_pos")
         send(f"🧪 <b>TEST OK</b> – strategie RSI(2) 1H\nPoslední 1H svíčka {b['time'].tz_convert('Europe/Prague'):%H:%M}, close {b['close']:.2f}\n"
-             f"RSI(2): {b['r2']:.1f} (BUY &lt; {R2['th']}, SELL &gt; {100-R2['th']})\nTrend: {'nad' if b['close']>b['trend'] else 'pod'} EMA200 → hledám {'BUY' if b['close']>b['trend'] else 'SELL'}\n"
+             f"RSI(2): {b['r2']:.1f} (BUY &lt; {R2['th']}, SELL &gt; {100-R2['th']})\nTrend: {'nad' if b['close']>b['trend'] else 'pod'} EMA100 → hledám {'BUY' if b['close']>b['trend'] else 'SELL'}\n"
              f"Otevřená pozice: {pos['side']+' @ '+format(pos['entry'],'.2f') if pos else 'žádná'}")
         print("TEST: posláno"); sys.exit(0)
     if os.getenv("STRATEGY", "rsi2") == "sd":
