@@ -101,7 +101,7 @@ if preview and barstate.isrealtime and not barstate.isconfirmed and pos == 0
         pv := label.new(bar_index, high, "SELL?\n(svíčka se tvoří)", style=label.style_label_down, color=color.new(color.red, 55), textcolor=color.white, size=size.small)
 
 // ───────── VIZUÁL ─────────
-plot(tr, "Trend EMA", color=up ? color.new(color.teal, 0) : color.new(color.red, 0), width=2)
+plot(tr, "Trend EMA", color=up ? color.new(color.teal, 0) : color.new(color.red, 0), linewidth=2)
 plot(ex, "Výstup EMA", color=color.new(color.orange, 30))
 plot(pos != 0 ? sl : na, "SL", color=color.red, style=plot.style_linebr)
 bgcolor(pos == 1 ? color.new(color.teal, 92) : pos == -1 ? color.new(color.red, 92) : na)
