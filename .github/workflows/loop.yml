@@ -48,13 +48,13 @@ jobs:
             [ $((SECONDS + next - now)) -ge $END ] && break
             sleep $(( next - now ))
             python bot.py || echo "bot error"
-            git add -A state.json signals.csv 2>/dev/null || true
+            git add -A state.json; [ -f signals.csv ] && git add signals.csv || true
             if ! git diff --cached --quiet; then
               git commit -qm "bot: state update"
               git pull -q --rebase && git push -q || echo "push failed"
             fi
           done
-          git add -A state.json signals.csv 2>/dev/null || true
+          git add -A state.json; [ -f signals.csv ] && git add signals.csv || true
           git diff --cached --quiet || (git commit -qm "bot: state update" && git pull -q --rebase && git push -q) || true
       - name: Start next round
         if: always()
