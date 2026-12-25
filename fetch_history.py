@@ -24,5 +24,5 @@ def history(interval, pages):
     print(interval, len(out), "svíček")
 
 os.makedirs("data", exist_ok=True)
-history("15min", 8)
-history("1h", 3)
+history("1h", 14)
+history("1day", 1)
