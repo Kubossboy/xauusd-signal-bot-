@@ -337,31 +337,25 @@ def run(df15, df1h, now):
 
 
 if __name__ == "__main__":
+    import trend
     now = datetime.now(timezone.utc)
-    if market_closed(now) and "--force" not in sys.argv:
-        st = json.loads(STATE.read_text()) if STATE.exists() else {}
-        p = st.get("r2_pos")
-        if p and is_holiday(pd.Timestamp(p["time"])):
-            send(f"ℹ️ Signál {p['side']} z {pd.Timestamp(p['time']).tz_convert('Europe/Prague'):%d.%m. %H:%M} byl ve svátek (mrtvý trh) – <b>ignoruj ho</b>. Bot ho přestal sledovat.")
-            st["r2_pos"] = None
-            STATE.write_text(json.dumps(st, indent=2))
+    strat = os.getenv("STRATEGY") or "trend"      # trend (výchozí) | rsi2 | sd
+    prev_bar = pd.Timestamp(now).floor("h") - pd.Timedelta(hours=1)
+    if "--force" not in sys.argv and trend.bar_closed(prev_bar):   # poslední uzavřená svíčka je mimo trh
         print("Trh zavřený, konec."); sys.exit(0)
     if not TD_KEY:
         sys.exit("Chybí TWELVEDATA_KEY")
     big = "--sweep" in sys.argv
-    df15 = drop_open_bar(fetch("15min", 5000 if big else 600), 15, now)
-    df1h = drop_open_bar(fetch("1h", 1500 if big else 800), 60, now)
-    if "--sweep" in sys.argv:
-        sweep(df15, df1h); sys.exit(0)
-    if "--test" in sys.argv:
-        d = rsi2_frame(df1h); b = d.iloc[-1]
-        st = json.loads(STATE.read_text()) if STATE.exists() else {}
-        pos = st.get("r2_pos")
-        send(f"🧪 <b>TEST OK</b> – strategie RSI(2) 1H\nPoslední 1H svíčka {b['time'].tz_convert('Europe/Prague'):%H:%M}, close {b['close']:.2f}\n"
-             f"RSI(2): {b['r2']:.1f} (BUY &lt; {R2['th']}, SELL &gt; {100-R2['th']})\nTrend: {'nad' if b['close']>b['trend'] else 'pod'} EMA100 → hledám {'BUY' if b['close']>b['trend'] else 'SELL'}\n"
-             f"Otevřená pozice: {pos['side']+' @ '+format(pos['entry'],'.2f') if pos else 'žádná'}")
-        print("TEST: posláno"); sys.exit(0)
-    if os.getenv("STRATEGY", "rsi2") == "sd":
+    df1h = drop_open_bar(fetch("1h", 2000), 60, now)
+    if big or strat == "sd":
+        df15 = drop_open_bar(fetch("15min", 5000 if big else 600), 15, now)
+    if big:
+        sweep(df15, df1h)
+    elif "--test" in sys.argv:
+        trend.test(df1h)
+    elif strat == "sd":
         run(df15, df1h, now)
-    else:
+    elif strat == "rsi2":
         run_rsi2(df1h, now)
+    else:
+        trend.step(df1h, now)
