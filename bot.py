@@ -205,9 +205,18 @@ def log(s, lot, risk):
         w.writerow([s["time"], s["side"], f"{s['entry']:.2f}", f"{s['sl']:.2f}", f"{s['tp']:.2f}", s["score"], lot, risk, ""])
 
 
+HOLIDAYS = {(12, 25), (1, 1)}   # trh se zlatem zavřený / mrtvý
+
+
+def is_holiday(t):
+    return (t.month, t.day) in HOLIDAYS
+
+
 def market_closed(now):
-    # Zlato: neděle ~22:00 UTC → pátek ~22:00 UTC
+    # Zlato: neděle ~22:00 UTC → pátek ~22:00 UTC + svátky
     wd = now.weekday()
+    if is_holiday(now):
+        return True
     return wd == 5 or (wd == 4 and now.hour >= 22) or (wd == 6 and now.hour < 22)
 
 
@@ -249,6 +258,7 @@ def rsi2_frame(df1h):
     d["trend"] = ema(d["close"], R2["trend"])
     d["e5"] = ema(d["close"], R2["exit_ema"])
     d["atr"] = atr(d, 14)
+    d["atr_med"] = d["atr"].rolling(200, min_periods=50).median()
     return d
 
 
@@ -259,6 +269,10 @@ def run_rsi2(df1h, now, test=False):
     start = d.index[d["time"] > pd.Timestamp(last_t)] if last_t else d.index[-1:]
     pos = state.get("r2_pos")
     msgs = 0
+    # pozice otevřená ve svátek = falešný signál z mrtvého trhu -> zrušit
+    if pos and is_holiday(pd.Timestamp(pos["time"])):
+        send(f"ℹ️ Signál {pos['side']} z {pd.Timestamp(pos['time']).tz_convert('Europe/Prague'):%d.%m. %H:%M} byl ve svátek (mrtvý trh) – <b>ignoruj ho</b>. Bot ho přestal sledovat.")
+        pos = None
     for i in start:
         b = d.loc[i]; t = b["time"]
         if pos:  # řízení otevřené pozice
@@ -275,6 +289,8 @@ def run_rsi2(df1h, now, test=False):
                     csv.writer(f).writerow([pos["time"], pos["side"], f"{pos['entry']:.2f}", f"{pos['sl']:.2f}", "", "rsi2",
                                             pos.get("lot", ""), "", f"{pnl/abs(pos['entry']-pos['sl']):+.2f}R"])
                 pos = None; msgs += 1
+            continue
+        if is_holiday(t):   # svátek = mrtvý trh, falešné signály
             continue
         sgn = 1 if (b["close"] > b["trend"] and b["r2"] < R2["th"]) else -1 if (b["close"] < b["trend"] and b["r2"] > 100 - R2["th"]) else 0
         if sgn:
@@ -322,6 +338,12 @@ def run(df15, df1h, now):
 if __name__ == "__main__":
     now = datetime.now(timezone.utc)
     if market_closed(now) and "--force" not in sys.argv:
+        st = json.loads(STATE.read_text()) if STATE.exists() else {}
+        p = st.get("r2_pos")
+        if p and is_holiday(pd.Timestamp(p["time"])):
+            send(f"ℹ️ Signál {p['side']} z {pd.Timestamp(p['time']).tz_convert('Europe/Prague'):%d.%m. %H:%M} byl ve svátek (mrtvý trh) – <b>ignoruj ho</b>. Bot ho přestal sledovat.")
+            st["r2_pos"] = None
+            STATE.write_text(json.dumps(st, indent=2))
         print("Trh zavřený, konec."); sys.exit(0)
     if not TD_KEY:
         sys.exit("Chybí TWELVEDATA_KEY")
