@@ -249,11 +249,12 @@ def sweep(df15, df1h):
 
 
 # ───────── RSI(2) MEAN REVERSION 1H (hlavní strategie) ─────────
-# Backtest Jan 2025 – Dec 2026: kladný ve všech testovaných parametrech, 6/8 čtvrtletí v plusu.
-R2 = dict(th=5, trend=100, exit_ema=5, sl_atr=2.0, tstop_h=24)  # v2: EMA100 + časový stop 24h
+# POZOR: starší backtesty (v1/v2) byly nafouklé obchody z víkendových svíček. Na čistých datech je výhoda malá a neprokázaná.
+R2 = dict(th=3, trend=100, exit_ema=5, sl_atr=2.0, tstop_h=24)  # v3: práh 3, svíčky zavřeného trhu se vyhazují
 
 def rsi2_frame(df1h):
-    d = df1h.copy()
+    # feed posílá svíčky i o víkendu/svátku -> pryč, jinak kazí RSI/EMA/ATR a dělají falešné signály
+    d = df1h[~df1h["time"].map(market_closed)].reset_index(drop=True)
     d["r2"] = rsi(d["close"], 2)
     d["trend"] = ema(d["close"], R2["trend"])
     d["e5"] = ema(d["close"], R2["exit_ema"])

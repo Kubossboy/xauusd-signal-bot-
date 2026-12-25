@@ -9,6 +9,15 @@ import pandas as pd
 SPREAD = 0.40
 d15 = pd.read_csv("data/xau_15min.csv", parse_dates=["datetime"]).rename(columns={"datetime": "time"})
 d1h = pd.read_csv("data/xau_1h.csv", parse_dates=["datetime"]).rename(columns={"datetime": "time"})
+
+
+def _closed(t):  # víkend + svátky: feed posílá svíčky, ale obchodovat nejde
+    return (t.weekday() == 5 or (t.weekday() == 4 and t.hour >= 22) or (t.weekday() == 6 and t.hour < 22)
+            or (t.month, t.day) in {(12, 25), (1, 1)})
+
+
+d15 = d15[~d15["time"].map(_closed)].reset_index(drop=True)
+d1h = d1h[~d1h["time"].map(_closed)].reset_index(drop=True)
 SPLIT = d15["time"].iloc[int(len(d15) * 0.7)]
 
 

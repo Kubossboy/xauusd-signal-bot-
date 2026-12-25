@@ -1,10 +1,10 @@
 //@version=6
 indicator("RSI2 Mean Reversion [XAU 1H]", shorttitle="RSI2 MR", overlay=true, max_labels_count=500, max_lines_count=500)
 
-// Strategie stejná jako Telegram bot (v2): backtest Jan 2025 – Dec 2026 v plusu na trénovacích i neviděných datech.
+// Strategie stejná jako Telegram bot v3. Na čistých datech je výhoda malá a statisticky neprokázaná - jen demo.
 // ───────── NASTAVENÍ ─────────
 grpS = "Strategie"
-th       = input.int(5, "RSI(2) práh (BUY < x, SELL > 100−x)", minval=1, maxval=30, group=grpS)
+th       = input.int(3, "RSI(2) práh (BUY < x, SELL > 100−x)", minval=1, maxval=30, group=grpS)
 trendLen = input.int(100, "Trend EMA", group=grpS)
 exitLen  = input.int(5, "Výstup EMA", group=grpS)
 slAtr    = input.float(2.0, "SL = ATR ×", step=0.25, group=grpS)
